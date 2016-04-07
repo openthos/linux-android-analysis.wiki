@@ -2,15 +2,21 @@
 CM SetupWizard
 ==
 
-> SetupWizard function as beow 
+> **SetupWizard function as beow **
 
    * Set system language while firstboot；
+
    * Link Inernet for some update (could Skip);
+
    * Cyanogen Feature(send some information to Cyanogen for production progress)
-   * Other service see screenshot
+
+   * Other service 
+
    * Date & Time setting
+
    * Welcome View (click start button go into Desktop Envoirment)
 
+**Screen shot as below:**
 ![Set system language](https://cloud.githubusercontent.com/assets/16587815/14349809/3d6b90b2-fcf8-11e5-8cf0-b4566429252e.png)
 ![screenshot_20160407-174908](https://cloud.githubusercontent.com/assets/16587815/14349810/3d6c77ca-fcf8-11e5-9646-8fcbdd228e3e.png)
 ![screenshot_20160407-174923](https://cloud.githubusercontent.com/assets/16587815/14349813/3d9caf8a-fcf8-11e5-9218-8e95adc4f4f5.png)
