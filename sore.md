@@ -104,6 +104,32 @@ CREATE TABLE `game` (
 ```
 **updatesystem表**
 
+| Field               | Type         | Null | Key | Default | Extra          |含义|
+|---------------------|--------------|------|-----|---------|----------------|----|
+| id                  | int(11)      | NO   | PRI | NULL    | auto_increment |版本编号|
+| documentVersion     | varchar(200) | NO   |     | NULL    |                |版本号|
+| documentPreVersion  | varchar(200) | YES  |     | NULL    |                |上一版本号|
+| documentNextVersion | varchar(200) | YES  |     | NULL    |                |下一版本号|
+| commitTime          | datetime     | NO   |     | NULL    |                |提交时间|
+| submitter           | varchar(200) | NO   |     | NULL    |                |提交者|
+| md5                 | varchar(255) | NO   |     | NULL    |                |版本MD5|
+
+```
+建表语句
+
+CREATE TABLE `updatesystem` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `documentVersion` varchar(200) NOT NULL,
+  `documentPreVersion` varchar(200) DEFAULT NULL,
+  `documentNextVersion` varchar(200) DEFAULT NULL,
+  `commitTime` datetime NOT NULL,
+  `submitter` varchar(200) NOT NULL,
+  `md5` varchar(255) NOT NULL,
+  PRIMARY KEY (`id`)
+);
+
+```
+
 `注：其他的表根据功能设计`
 
 **四，代码结构**
