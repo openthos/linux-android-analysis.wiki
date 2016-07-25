@@ -1,5 +1,6 @@
 # OTA实现
 
+```
 **一，组成部分**
 
 整个ota分成三个部分:
@@ -10,8 +11,261 @@
 
 3.ota部分，根据下载的iso，完成系统的更新，并保存用户资料。
 
+```
+
 **二，运行流程**
 
+```
 首先，客户端点击检测更新按钮带着当前系统版本请求服务端，服务端对当前系统版本进行对比，如果有更新则返回有更新的提示，否则无提示。请求完服务端之后，如果用户点击进行更新按钮，那么请求服务端去下载最新的iso文件，下载完成之后，请求服务端最新iso文件的md5值，在客户端对下载的iso文件进行md5校验，然后对比两个md5值，目的检测iso文件的完整性。同时在sd卡的system_os目录下创建update文件，写入iso文件名和一个用于更新的flag。一切工作完成之后，弹出是否重启按钮，当点击重启按钮之后，在内核成功启动之后，更新脚本会检测update文件中的flag进入升级模式，如果没有该文件则正常启动系统。进入升级模式之后且存在更新，将对话框提示用户选择更新；之后执行系统的更新动作，并保存下用户资料；最后将增加更新后系统启动项“new Android-x86”，且保留原系统启动项。
 
-**二，OTA脚本分析**
+```
+
+**三，OTA脚本分析**
+
+```
+#
+# By xly
+# Last updated 2016/06/28
+#
+# License: GNU Public License
+#
+
+# for update
+
+rebooting()
+{
+	dialog --title " Rebooting... " --nocancel --pause "" 8 41 1
+	sync
+	umount -a
+	reboot -f
+}
+
+progress_bar()
+{
+	which dialog > /dev/null 2>&1
+	if [ $? -ne 0 ]; then
+	echo "$1  $2"
+
+	else
+	dialog --clear --title " $1 " --gauge "\n $2" 8 70
+	fi
+}
+
+check_update_root()
+{
+#	echo "check_update_root() $PWD"
+
+	iso=$1
+
+	#try_mount ro $dev /mnt || return 1
+
+		mkdir /update/iso
+		mount -o loop $iso /update/iso
+		#SRC=/update/iso
+		SRC=iso
+
+	if [ ! -e /update/$SRC/ramdisk.img ]; then
+		return 1
+	fi
+	zcat /update/$SRC/ramdisk.img | cpio -id > /dev/null
+	if [ -e /update/$SRC/system.sfs ]; then
+		[[ -d sfs ]] || mkdir -p sfs
+		mount -o loop /update/$SRC/system.sfs sfs
+		mount -o loop sfs/system.img system
+	elif [ -e /update/$SRC/system.img ]; then
+		mount -o remount,rw foo /update
+		mount -o loop /update/$SRC/system.img system
+	elif [ -d /update/$SRC/system ]; then
+		mount -o remount,rw foo /update
+		mount --bind /update/$SRC/system system
+	else
+		rm -rf *
+		return 1
+	fi
+	mkdir mnt
+	echo " found at $1"
+	#rm /sbin/mke2fs
+	#hash -r
+}
+
+update_to()
+{
+	echo "update_to() $PWD"
+
+	cd /
+
+	if [ !\( mountpoint -q /mnt -a -a /mnt/android*/kernel \) ];then
+		dialog --clear --title " Error " --defaultno --yesno \
+			"\n Cannot find Android-x86 partition \n" 8 37
+
+		return 255
+	fi
+
+	#adir=`dirname /mnt/android*/kernel`
+
+	fs=`cat /proc/mounts | grep '/android/system' | awk '{ print $3 }'`
+
+###
+	cmdline=`sed "s|\(initrd.*img\s*\)||; s|quiet\s*||; s|\(vga=\w\+\?\s*\)||; s|\(DPI=\w\+\?\s*\)||; s|\(INSTALL=\w\+\?\s*\)||; s|\(SRC=\S\+\?\s*\)||; s|\(DEBUG=\w\+\?\s*\)||; s|\(BOOT_IMAGE=\S\+\?\s*\)||" /proc/cmdline`
+	asrc=android-$VER
+	#asrc=$(echo $SRC | cut -b 2- )
+#add GRUB
+	if [ -d /mnt/grub ]; then
+		cp -af /mnt/grub/menu.lst /mnt/grub/menu.lst.old
+		menulst=/mnt/grub/menu.lst
+		#echo -e "title new $asrc\n\tkernel /$asrc/kernel.new quiet $cmdline SRC=/$asrc\n\tinitrd /$asrc/initrd.img.new\n" >> $menulst
+		echo -e "title new Android-x86\n\tkernel /$asrc/upgrade/kernel quiet $cmdline SRC=/$asrc/upgrade\n\tinitrd /$asrc/upgrade/initrd.img\n" >> $menulst
+
+	fi
+
+#add EFI GRUB2
+	#adev=$( awk '/android\/system/{print $1}' /proc/mounts )
+	#for efi_dev in $( blkid | awk '/EFI/{print $1}') ; do
+
+	if [ -d /mnt/efi ]; then
+		cp -af /mnt/efi/boot/grub.cfg /mnt/efi/boot/grub.cfg.old
+		grubcfg=/mnt/efi/boot/grub.cfg
+		#echo -e "menuentry \"new $asrc \" {\n\tsearch --set=root --file /$asrc/kernel.new\n\tlinuxefi /$asrc/kernel.new quiet $cmdline \n\tinitrdefi /$asrc/initrd.img.new\n}" >> $grubcfg
+		echo -e "menuentry \"new Android-x86 \" {\n\tsearch --set=root --file /$asrc/upgrade/kernel\n\tlinuxefi /$asrc/upgrade/kernel quiet $cmdline \n\tinitrdefi /$asrc/upgrade/initrd.img\n}" >> $grubcfg
+
+	elif [ ! -d /mnt/grub ]; then
+
+	adev=$( awk '/android\/system/{print $1}' /proc/mounts )
+	for fat_dev in $( blkid | awk '/fat/{print $1}') ;do
+
+		if [ "${fat_dev%%[0-9]*}"x = "${adev%%[0-9]*}"x ];then
+		efi_dir="/update/efi"
+		[ -d $efi_dir ] || mkdir $efi_dir
+		mountpoint -q $efi_dir && umount $efi_dir
+		mount -o rw ${fat_dev%:*} $efi_dir
+
+			if [ -e $efi_dir/efi/boot/grub.cfg ]; then
+				grubcfg=$efi_dir/efi/boot/grub.cfg
+				cp -af $grubcfg ${grubcfg}.old
+				echo -e "menuentry \"new Android-x86 \" {\n\tsearch --set=root --file /$asrc/upgrade/kernel\n\tlinuxefi /$asrc/upgrade/kernel quiet $cmdline \n\tinitrdefi /$asrc/upgrade/initrd.img\n}" >> $grubcfg
+
+				efi_dev=${fat_dev%:*}
+				break
+			fi
+		fi
+	done
+	fi
+
+#system ...
+
+	files="update/$SRC/kernel update/$SRC/initrd.img update/$SRC/ramdisk.img"
+	sysimg="update/system"
+	files="$files $sysimg"
+
+	size=0
+	for s in `du -sk $files | awk '{print $1}'`; do
+		size=$(($size+$s))
+	done
+
+	rm -rf $adir/upgrade
+	mkdir -p $adir/upgrade
+	cd $adir/upgrade
+
+	( ( cd /; find $files | cpio -H newc -o ) | pv -ns ${size}k | ( cpio -iud > /dev/null; echo $? > /tmp/result )) 2>&1 \
+		| progress_bar "Upgrade Android-x86" "Expect to write $size KB..."
+	result=$((`cat /tmp/result`*255))
+
+	if [ $result -eq 0 ]; then
+		for d in update sfs ./$SRC; do
+			[ -d $d ] && mv $d/* . && rmdir $d
+		done
+		chown 0.0 *
+		for f in *; do
+			[ -d $f ] || chmod 644 $f
+		done
+
+	fi
+
+	#ln -s ../data ./data
+	cp -af ../data ./
+
+	dialog --infobox "\n Syncing to disk..." 5 27
+	sync
+
+	return $result
+}
+
+do_update()
+{
+#adir=`dirname /mnt/android*/kernel`
+
+mkdir /update
+mount -t tmpfs tmpfs /update
+cd /update
+
+check_update_root $iso_file
+
+if [ -e /update/iso/install.img ];then
+
+zcat /update/iso/install.img | ( cd /; cpio -iud > /dev/null )
+busybox modprobe atkbd
+
+else
+	echo "Cannot find install.img "
+	return 1
+fi
+
+	dialog --title " Confirm " --no-label Skip --defaultno --yesno \
+		"\n Do you want to upgrade Android-x86 ?" 7 47
+	if [ $? -ne 0 ]; then
+		return 1
+	fi
+
+#update_hd
+
+retval=1
+
+choice=""
+update_to $choice
+retval=$?
+
+if [ $retval -eq 255 ]; then
+dialog --title ' Error! ' --yes-label Retry --no-label Reboot \
+--yesno '\n Upgrade failed! Please check if you have enough free disk space to upgrade Android-x86.' 8 51
+[ $? -eq 1 ] && rebooting
+fi
+
+if [ -e /mnt/android*/upgrade/kernel ];then
+
+mv $detect_file ${detect_file}.old
+
+rebooting
+fi
+
+return 1;
+
+}
+
+update_detect()
+{
+
+	if [ !\( mountpoint -q /mnt -a -e /mnt/android*/kernel \) ];then
+		echo "Cannot find Android-x86 partition "
+
+		return 255
+	fi
+	adir=`dirname /mnt/android*/kernel`
+
+	#detect_file="$adir/data/local/update"
+	detect_file="$adir/data/media/0/System_OS/update"
+
+	iso_name=$(tac $detect_file | sed -n 2p )
+	iso_file=$(dirname $detect_file)/$iso_name
+	#iso_file="$adir/data/local/android_x86_64_4.4.iso"
+
+	value=`tail -n 1 $detect_file`
+	if [ "$value"x = "1"x -a -e $iso_file ]; then
+	echo "Update Android-x86 "
+	do_update
+	fi
+
+	echo "No Update "
+
+}
+
+```
